@@ -65,8 +65,22 @@
 
   var persistent = [];
   var glitter = [];
+  var bgParticles = [];
 
   (function buildParticles() {
+    // Background minimal particles
+    for (var i = 0; i < 150; i++) {
+      bgParticles.push({
+        x: Math.random(),
+        y: Math.random(),
+        size: rand(0.5, 1.8),
+        speed: rand(0.0001, 0.0004),
+        alphaBase: rand(0.1, 0.4),
+        twinkleSpeed: rand(0.0005, 0.002),
+        twinklePhase: rand(0, 2 * PI)
+      });
+    }
+
     // Solid outline particles that trace the heart shape
     for (var rep = 0; rep < 3; rep++) {
       var ts = [];
@@ -87,7 +101,7 @@
     }
 
     // Loose sparkle particles floating just around the outline
-    for (var rep2 = 0; rep2 < 3; rep2++) {
+    for (var rep2 = 0; rep2 < 6; rep2++) {
       var ts2 = [];
       var step2 = (PI - 0.4) / 1000;
       for (var t3 = 0.2; t3 <= PI - 0.2; t3 += step2) ts2.push(t3);
@@ -95,13 +109,33 @@
       for (var k = 0; k < ts2.length; k++) {
         glitter.push({
           t: ts2[k],
-          offX: randn() * 2,
-          offY: randn() * 2,
-          offS: randn() * 1.5 - 1.8,
-          size: rand(1.5, 2.5),
-          sat: rand(0.5, 0.8),
+          offX: randn() * 3.5,
+          offY: randn() * 3.5,
+          offS: randn() * 2.5 - 1.8,
+          size: rand(1.5, 3.5),
+          sat: rand(0.5, 1.0),
           phi: rand(0, 2 * PI),
-          speed: rand(0.0006, 0.0014) // slow twinkle, ~5-10s per cycle
+          speed: rand(0.0008, 0.0025) // faster twinkle
+        });
+      }
+    }
+
+    // Extra glitter particles pushed further outside
+    for (var rep3 = 0; rep3 < 4; rep3++) {
+      var ts3 = [];
+      var step3 = (PI - 0.4) / 300;
+      for (var t5 = 0.2; t5 <= PI - 0.2; t5 += step3) ts3.push(t5);
+      for (var t6 = PI + 0.2; t6 <= 2 * PI - 0.2; t6 += step3) ts3.push(t6);
+      for (var k2 = 0; k2 < ts3.length; k2++) {
+        glitter.push({
+          t: ts3[k2],
+          offX: randn() * 12,
+          offY: randn() * 12,
+          offS: randn() * 8,
+          size: rand(1.0, 3.0),
+          sat: rand(0.3, 0.8),
+          phi: rand(0, 2 * PI),
+          speed: rand(0.001, 0.003)
         });
       }
     }
@@ -116,8 +150,8 @@
   }
 
   var BEAT_PERIOD = 3200;  // ms per heartbeat cycle - slow and calm
-  var MORPH_BASE = 0.88;   // keeps the heart close to its fuller shape
   var MORPH_RANGE = 0.10;  // small range -> subtle pulse, not a big bloom/shrink
+  var DEFORM_PERIOD = 15000; // ms for a full deform/reform cycle
 
   var startTime = null;
 
@@ -128,8 +162,24 @@
     ctx.fillStyle = '#000';
     ctx.fillRect(0, 0, W, H);
 
+    // Draw minimal background
+    var rgbBg = hsvToRgb(baseHue, 0.3, 0.6);
+    ctx.fillStyle = 'rgb(' + rgbBg[0] + ',' + rgbBg[1] + ',' + rgbBg[2] + ')';
+    for (var b = 0; b < bgParticles.length; b++) {
+      var bg = bgParticles[b];
+      bg.y -= bg.speed;
+      if (bg.y < 0) bg.y = 1;
+      var bgAlpha = bg.alphaBase + 0.15 * sin(bg.twinklePhase + elapsed * bg.twinkleSpeed);
+      ctx.globalAlpha = Math.max(0, Math.min(1, bgAlpha));
+      ctx.beginPath();
+      ctx.arc(bg.x * W, bg.y * H, bg.size, 0, 2 * PI);
+      ctx.fill();
+    }
+
     var phase = (elapsed % BEAT_PERIOD) / BEAT_PERIOD;
-    var u = MORPH_BASE + MORPH_RANGE * beatWave(phase);
+    var deformPhase = (elapsed % DEFORM_PERIOD) / DEFORM_PERIOD;
+    var dynamicMorphBase = 0.5 + 0.4 * Math.sin(deformPhase * 2 * PI);
+    var u = Math.max(0, Math.min(1, dynamicMorphBase + MORPH_RANGE * beatWave(phase)));
     var shape = shapeParams(u);
 
     var minDim = Math.min(W, H);
