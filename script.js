@@ -62,25 +62,31 @@
   }
 
   var baseHue = 0.95;
+  var baseHueTarget = 0.95;
+  var colorChangeTime = -99999;
 
   var persistent = [];
   var glitter = [];
-  var bgParticles = [];
+  var sparkles = [];
+  var heartRadii = new Float64Array(360);
+
+  function precomputeHeartRadii(shape, cx, cy, baseScale) {
+    for (var i = 0; i < 360; i++) heartRadii[i] = 0;
+    var samples = 500;
+    for (var i = 0; i < samples; i++) {
+      var t = (i / samples) * 2 * PI;
+      var hx = heartX(t, shape.scalex) * baseScale + cx;
+      var hy = -heartY(t, shape.a, shape.b, shape.c, shape.d, shape.scaley) * baseScale + cy;
+      var dx = hx - cx;
+      var dy = hy - cy;
+      var dist = Math.sqrt(dx * dx + dy * dy);
+      var angle = Math.atan2(dy, dx);
+      var deg = Math.round(((angle + PI) / (2 * PI)) * 360) % 360;
+      if (dist > heartRadii[deg]) heartRadii[deg] = dist;
+    }
+  }
 
   (function buildParticles() {
-    // Background minimal particles
-    for (var i = 0; i < 150; i++) {
-      bgParticles.push({
-        x: Math.random(),
-        y: Math.random(),
-        size: rand(0.5, 1.8),
-        speed: rand(0.0001, 0.0004),
-        alphaBase: rand(0.1, 0.4),
-        twinkleSpeed: rand(0.0005, 0.002),
-        twinklePhase: rand(0, 2 * PI)
-      });
-    }
-
     // Solid outline particles that trace the heart shape
     for (var rep = 0; rep < 3; rep++) {
       var ts = [];
@@ -95,7 +101,12 @@
           sat: rand(0.2, 0.7),
           baseAlpha: rand(60, 255),
           twinklePhase: rand(0, 2 * PI),
-          twinkleSpeed: rand(0.00015, 0.00035) // slow, gentle glaze
+          twinkleSpeed: rand(0.00015, 0.00035),
+          hueOff: rand(-0.03, 0.03),
+          hueCurrent: baseHue + rand(-0.03, 0.03),
+          hueFrom: baseHue,
+          colorDelay: (ts[j] / (2 * PI)) * 2500,
+          colorDur: rand(500, 1200)
         });
       }
     }
@@ -115,7 +126,12 @@
           size: rand(1.5, 3.5),
           sat: rand(0.5, 1.0),
           phi: rand(0, 2 * PI),
-          speed: rand(0.0008, 0.0025) // faster twinkle
+          speed: rand(0.0008, 0.0025),
+          hueOff: rand(-0.03, 0.03),
+          hueCurrent: baseHue + rand(-0.03, 0.03),
+          hueFrom: baseHue,
+          colorDelay: (ts2[k] / (2 * PI)) * 2500,
+          colorDur: rand(500, 1200)
         });
       }
     }
@@ -135,11 +151,54 @@
           size: rand(1.0, 3.0),
           sat: rand(0.3, 0.8),
           phi: rand(0, 2 * PI),
-          speed: rand(0.001, 0.003)
+          speed: rand(0.001, 0.003),
+          hueOff: rand(-0.03, 0.03),
+          hueCurrent: baseHue + rand(-0.03, 0.03),
+          hueFrom: baseHue,
+          colorDelay: (ts3[k2] / (2 * PI)) * 2500,
+          colorDur: rand(500, 1200)
         });
       }
     }
+
+    // Edge-to-heart sparkles
+    for (var s = 0; s < 400; s++) {
+      sparkles.push(createSparkle());
+    }
   })();
+
+  function createSparkle() {
+    var edge = Math.floor(Math.random() * 4);
+    var sx, sy;
+    if (edge === 0) { sx = Math.random() * W; sy = -10; }
+    else if (edge === 1) { sx = W + 10; sy = Math.random() * H; }
+    else if (edge === 2) { sx = Math.random() * W; sy = H + 10; }
+    else { sx = -10; sy = Math.random() * H; }
+
+    var cx2 = W / 2 + randn() * 20;
+    var cy2 = H / 2 + randn() * 20;
+    var dx = cx2 - sx;
+    var dy = cy2 - sy;
+    var len = Math.sqrt(dx * dx + dy * dy) || 1;
+    var maxSpeed = rand(0.06, 0.15);
+
+    return {
+      x: sx, y: sy,
+      vx: (dx / len) * maxSpeed,
+      vy: (dy / len) * maxSpeed,
+      maxSpeed: maxSpeed,
+      size: rand(0.5, 2.5),
+      alphaBase: rand(0.4, 0.9),
+      twinkleSpeed: rand(0.002, 0.006),
+      twinklePhase: rand(0, 2 * PI),
+      hueOff: rand(-0.03, 0.03),
+      hueCurrent: baseHue + rand(-0.03, 0.03),
+      hueFrom: baseHue,
+      colorDelay: rand(0, 2000),
+      colorDur: rand(500, 1000),
+      bounced: 0
+    };
+  }
 
   // Soft two-lobed heartbeat waveform ("lub-dub") followed by a rest.
   // Returns a value in [0, 1] for phase in [0, 1).
@@ -153,28 +212,23 @@
   var MORPH_RANGE = 0.10;  // small range -> subtle pulse, not a big bloom/shrink
   var DEFORM_PERIOD = 15000; // ms for a full deform/reform cycle
 
+  function lerpHue(from, to, t) {
+    var diff = to - from;
+    while (diff > 0.5) diff -= 1;
+    while (diff < -0.5) diff += 1;
+    return ((from + diff * t) % 1 + 1) % 1;
+  }
+
   var startTime = null;
+  var lastElapsed = 0;
 
   function render(ts) {
     if (startTime === null) startTime = ts;
     var elapsed = ts - startTime;
+    lastElapsed = elapsed;
 
     ctx.fillStyle = '#000';
     ctx.fillRect(0, 0, W, H);
-
-    // Draw minimal background
-    var rgbBg = hsvToRgb(baseHue, 0.3, 0.6);
-    ctx.fillStyle = 'rgb(' + rgbBg[0] + ',' + rgbBg[1] + ',' + rgbBg[2] + ')';
-    for (var b = 0; b < bgParticles.length; b++) {
-      var bg = bgParticles[b];
-      bg.y -= bg.speed;
-      if (bg.y < 0) bg.y = 1;
-      var bgAlpha = bg.alphaBase + 0.15 * sin(bg.twinklePhase + elapsed * bg.twinkleSpeed);
-      ctx.globalAlpha = Math.max(0, Math.min(1, bgAlpha));
-      ctx.beginPath();
-      ctx.arc(bg.x * W, bg.y * H, bg.size, 0, 2 * PI);
-      ctx.fill();
-    }
 
     var phase = (elapsed % BEAT_PERIOD) / BEAT_PERIOD;
     var deformPhase = (elapsed % DEFORM_PERIOD) / DEFORM_PERIOD;
@@ -187,14 +241,79 @@
     var cx = W / 2;
     var cy = H / 2;
 
-    var hue = baseHue;
-    var rgb, px, py;
+    // Pre-compute heart outline for collision
+    precomputeHeartRadii(shape, cx, cy, baseScale);
 
+    // --- Sparkles: physics + bounce ---
+    for (var s = 0; s < sparkles.length; s++) {
+      var sp = sparkles[s];
+      sp.x += sp.vx;
+      sp.y += sp.vy;
+
+      // Heart collision check
+      if (sp.bounced < 2) {
+        var sdx = sp.x - cx;
+        var sdy = sp.y - cy;
+        var sDist = Math.sqrt(sdx * sdx + sdy * sdy);
+        if (sDist > 1) {
+          var sAngle = Math.atan2(sdy, sdx);
+          var sDeg = Math.round(((sAngle + PI) / (2 * PI)) * 360) % 360;
+          var outlineR = heartRadii[sDeg] * 0.92;
+          if (sDist < outlineR + 12) {
+            var nx = sdx / sDist;
+            var ny = sdy / sDist;
+            var dot = sp.vx * nx + sp.vy * ny;
+            if (dot < 0) {
+              sp.vx -= 2 * dot * nx;
+              sp.vy -= 2 * dot * ny;
+              sp.vx += randn() * 0.01;
+              sp.vy += randn() * 0.01;
+              sp.vx *= 0.75;
+              sp.vy *= 0.75;
+              sp.bounced++;
+            }
+          }
+        }
+      }
+
+      // Off-screen → respawn
+      if (sp.x < -60 || sp.x > W + 60 || sp.y < -60 || sp.y > H + 60) {
+        sparkles[s] = createSparkle();
+        continue;
+      }
+
+      // Gradual hue transition
+      var spTimeSince = lastElapsed - colorChangeTime - sp.colorDelay;
+      var spT = Math.max(0, Math.min(1, spTimeSince / sp.colorDur));
+      sp.hueCurrent = lerpHue(sp.hueFrom, baseHueTarget + sp.hueOff, spT);
+
+      var spRgb = hsvToRgb(sp.hueCurrent, 0.7, 1);
+      var spAlpha = sp.alphaBase + 0.3 * sin(sp.twinklePhase + elapsed * sp.twinkleSpeed);
+      // Fade near screen edges
+      var fadeInX = Math.min(1, sp.x / 40, (W - sp.x) / 40);
+      var fadeInY = Math.min(1, sp.y / 40, (H - sp.y) / 40);
+      spAlpha = Math.max(0, Math.min(1, spAlpha * fadeInX * fadeInY));
+      ctx.globalAlpha = spAlpha;
+      ctx.fillStyle = 'rgb(' + spRgb[0] + ',' + spRgb[1] + ',' + spRgb[2] + ')';
+      ctx.beginPath();
+      ctx.arc(sp.x, sp.y, sp.size, 0, 2 * PI);
+      ctx.fill();
+    }
+
+    ctx.globalAlpha = 1;
+
+    var px, py, rgb;
+
+    // --- Heart outline particles ---
     for (var i = 0; i < persistent.length; i++) {
       var p = persistent[i];
       px = heartX(p.t, shape.scalex + p.offS) * baseScale + cx;
       py = -heartY(p.t, shape.a, shape.b, shape.c, shape.d, shape.scaley + p.offS) * baseScale + cy;
-      rgb = hsvToRgb(hue, p.sat, 1);
+      // Gradual hue
+      var pTimeSince = elapsed - colorChangeTime - p.colorDelay;
+      var pT = Math.max(0, Math.min(1, pTimeSince / p.colorDur));
+      p.hueCurrent = lerpHue(p.hueFrom, baseHueTarget + p.hueOff, pT);
+      rgb = hsvToRgb(p.hueCurrent, p.sat, 1);
       var shimmer = 0.85 + 0.15 * sin(p.twinklePhase + elapsed * p.twinkleSpeed);
       ctx.globalAlpha = Math.min(1, (p.baseAlpha / 255) * shimmer);
       ctx.fillStyle = 'rgb(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ')';
@@ -203,11 +322,16 @@
       ctx.fill();
     }
 
+    // --- Glitter particles ---
     for (var m = 0; m < glitter.length; m++) {
       var g = glitter[m];
       px = (heartX(g.t, shape.scalex) + g.offX) * baseScale + cx;
       py = -(heartY(g.t, shape.a, shape.b, shape.c, shape.d, shape.scaley) + g.offY) * baseScale + cy;
-      rgb = hsvToRgb(hue, g.sat, 1);
+      // Gradual hue
+      var gTimeSince = elapsed - colorChangeTime - g.colorDelay;
+      var gT = Math.max(0, Math.min(1, gTimeSince / g.colorDur));
+      g.hueCurrent = lerpHue(g.hueFrom, baseHueTarget + g.hueOff, gT);
+      rgb = hsvToRgb(g.hueCurrent, g.sat, 1);
       var alpha = 0.5 * cos(g.phi + elapsed * g.speed) + 0.5;
       ctx.globalAlpha = alpha;
       ctx.fillStyle = 'rgb(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ')';
@@ -233,7 +357,20 @@
       else if (max === g) h = ((b - r) / d + 2) / 6;
       else h = ((r - g) / d + 4) / 6;
     }
-    baseHue = h;
+    baseHueTarget = h;
+    colorChangeTime = lastElapsed;
+    for (var i = 0; i < persistent.length; i++) {
+      persistent[i].hueFrom = persistent[i].hueCurrent;
+      persistent[i].colorDelay = (persistent[i].t / (2 * PI)) * 2500;
+    }
+    for (var j = 0; j < glitter.length; j++) {
+      glitter[j].hueFrom = glitter[j].hueCurrent;
+      glitter[j].colorDelay = (glitter[j].t / (2 * PI)) * 2500;
+    }
+    for (var k = 0; k < sparkles.length; k++) {
+      sparkles[k].hueFrom = sparkles[k].hueCurrent;
+      sparkles[k].colorDelay = rand(0, 2000);
+    }
   });
 
   requestAnimationFrame(render);
