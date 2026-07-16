@@ -44,8 +44,8 @@
 
   // --- Parametric heart curve -------------------------------------------
   function heartX(t, sx) { return 16 * pow(sin(t), 3) * sx; }
-  function heartY(t, a, b, c, d) {
-    return a * cos(t) + b * cos(2 * t) + c * cos(3 * t) + d * cos(4 * t);
+  function heartY(t, a, b, c, d, sy) {
+    return (a * cos(t) + b * cos(2 * t) + c * cos(3 * t) + d * cos(4 * t)) * (sy || 1);
   }
 
   // Returns the heart's shape coefficients for a continuous morph value
@@ -56,8 +56,8 @@
       b: -5 + u * 1.7,
       c: -2 - u * 0.4,
       d: -1 + u * 0.84,
-      scalex: (1 + u * 0.18) * 10,
-      scaley: (1 + u * 0.36) * 10
+      scalex: (1 + u * 0.18) * 8,
+      scaley: (1 + u * 0.18) * 9
     };
   }
 
@@ -143,7 +143,7 @@
     for (var i = 0; i < persistent.length; i++) {
       var p = persistent[i];
       px = heartX(p.t, shape.scalex + p.offS) * baseScale + cx;
-      py = -(heartY(p.t, shape.a, shape.b, shape.c, shape.d) + p.offS) * baseScale + cy;
+      py = -heartY(p.t, shape.a, shape.b, shape.c, shape.d, shape.scaley + p.offS) * baseScale + cy;
       rgb = hsvToRgb(hue, p.sat, 1);
       var shimmer = 0.85 + 0.15 * sin(p.twinklePhase + elapsed * p.twinkleSpeed);
       ctx.globalAlpha = Math.min(1, (p.baseAlpha / 255) * shimmer);
@@ -156,7 +156,7 @@
     for (var m = 0; m < glitter.length; m++) {
       var g = glitter[m];
       px = (heartX(g.t, shape.scalex) + g.offX) * baseScale + cx;
-      py = -(heartY(g.t, shape.a, shape.b, shape.c, shape.d) + g.offY) * baseScale + cy;
+      py = -(heartY(g.t, shape.a, shape.b, shape.c, shape.d, shape.scaley) + g.offY) * baseScale + cy;
       rgb = hsvToRgb(hue, g.sat, 1);
       var alpha = 0.5 * cos(g.phi + elapsed * g.speed) + 0.5;
       ctx.globalAlpha = alpha;
